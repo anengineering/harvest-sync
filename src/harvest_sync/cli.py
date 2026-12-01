@@ -15,7 +15,7 @@ from harvest_sync.config import WEEKDAYS, Config, ConfigError, EmailConfig, load
 from harvest_sync.harvest import AuthError, HarvestClient, HarvestError
 from harvest_sync.mapping import Mapper, MappingError
 from harvest_sync.report import submit_report, sync_report
-from harvest_sync.submit import Submitter, last_finished_week, week_containing
+from harvest_sync.submit import Submitter, month_containing, week_containing
 from harvest_sync.sync import SyncError, Syncer, sync_window
 
 EXIT_OK = 0
@@ -196,10 +196,10 @@ def run_submit(args: argparse.Namespace, cfg: Config, source: HarvestClient, des
         raise ConfigError("submitting is switched off; set enabled = true under [submit] in config.toml first")
     now = today(cfg)
     if args.week_of:
-        week_start, week_end = week_containing(args.week_of, cfg.week_starts_on)
+        start, end = week_containing(args.week_of, cfg.week_starts_on)
     else:
-        week_start, week_end = last_finished_week(now, cfg.week_starts_on)
-    result = Submitter(cfg, Syncer(cfg, source, dest)).run(week_start, week_end, now, apply=args.apply)
+        start, end = month_containing(args.month_of or now)
+    result = Submitter(cfg, Syncer(cfg, source, dest)).run(start, end, now, apply=args.apply)
     return (EXIT_ATTENTION if result.needs_attention else EXIT_OK), submit_report(result)
 
 
@@ -275,9 +275,11 @@ def _parser() -> argparse.ArgumentParser:
     sync.add_argument("--apply", action="store_true", help="make the changes; without it, only show them")
     sync.add_argument("--email", action="store_true", help=EMAIL_HELP)
     submit = _command(
-        commands, "submit", run_submit, "sync a finished week, then submit it for approval (only a preview unless --apply)"
+        commands, "submit", run_submit, "sync a month or week, then submit it for approval (only a preview unless --apply)"
     )
-    submit.add_argument("--week-of", type=_date_arg, metavar="YYYY-MM-DD", help="any day in the week (default: last finished week)")
+    period = submit.add_mutually_exclusive_group()
+    period.add_argument("--month-of", type=_date_arg, metavar="YYYY-MM-DD", help="any day in the month (default: this month)")
+    period.add_argument("--week-of", type=_date_arg, metavar="YYYY-MM-DD", help="any day in the week, to submit just that week")
     submit.add_argument("--apply", action="store_true", help="sync and submit; needs [submit] enabled = true")
     submit.add_argument("--email", action="store_true", help=EMAIL_HELP)
     _command(commands, "test-email", run_test_email, "send a test email using the [email] settings")

@@ -5,7 +5,7 @@ from fakes import FakeHarvest
 
 from harvest_sync.harvest import Forbidden, OutcomeUnknown
 from harvest_sync.report import submit_report
-from harvest_sync.submit import Submitter, last_finished_week, week_containing
+from harvest_sync.submit import Submitter, month_containing, week_containing
 from harvest_sync.sync import Syncer
 
 TODAY = date(2026, 11, 10)  # a Tuesday
@@ -18,18 +18,20 @@ def sides(source_entries=(), dest_entries=()):
     return source, dest
 
 
-def submit(source, dest, week=WEEK, apply=True):
+def submit(source, dest, period=WEEK, apply=True, today=TODAY):
     cfg = make_config(submit_enabled=True)
-    return Submitter(cfg, Syncer(cfg, source, dest), sleep=lambda seconds: None).run(*week, today=TODAY, apply=apply)
+    return Submitter(cfg, Syncer(cfg, source, dest), sleep=lambda seconds: None).run(*period, today=today, apply=apply)
 
 
 def submissions(dest):
     return [w for w in dest.writes if w[0] == "submit"]
 
 
-def test_weeks():
-    assert last_finished_week(TODAY, 0) == WEEK
-    assert last_finished_week(TODAY, 6) == (date(2026, 11, 1), date(2026, 11, 7))  # weeks starting Sunday
+def test_periods():
+    assert month_containing(TODAY) == (date(2026, 11, 1), date(2026, 11, 30))
+    assert month_containing(date(2028, 2, 29)) == (date(2028, 2, 1), date(2028, 2, 29))  # a leap year
+    assert week_containing(TODAY, 0) == (date(2026, 11, 9), date(2026, 11, 15))
+    assert week_containing(TODAY, 6) == (date(2026, 11, 8), date(2026, 11, 14))  # weeks starting Sunday
     assert week_containing(date(2026, 11, 1), 0) == (date(2026, 10, 26), date(2026, 11, 1))
 
 
@@ -64,10 +66,19 @@ def test_entries_added_after_submitting_are_flagged():
     assert submissions(dest) == []
 
 
-def test_an_unfinished_week_is_held():
-    result = submit(*sides([source_entry(1, "2026-11-09")]), week=(date(2026, 11, 9), date(2026, 11, 15)))
-    assert result.status == "held"
-    assert "isn't over" in result.reasons[0]
+def test_a_period_is_held_until_its_last_day():
+    source, dest = sides([source_entry(1, "2026-11-09")])
+    result = submit(source, dest, period=month_containing(TODAY))
+    assert (result.status, result.needs_attention) == ("held", True)
+    assert "before its last day, 2026-11-30" in result.reasons[0]
+    assert dest.writes == []
+
+
+def test_a_month_can_be_submitted_on_its_last_day():
+    source, dest = sides([source_entry(1, "2026-11-03"), source_entry(2, "2026-11-30", hours=2)])
+    result = submit(source, dest, period=month_containing(TODAY), today=date(2026, 11, 30))
+    assert (result.status, result.hours) == ("submitted", 3.0)
+    assert submissions(dest) == [("submit", date(2026, 11, 1), date(2026, 11, 30))]
 
 
 def test_held_when_the_sync_needs_attention():
@@ -92,13 +103,13 @@ def test_an_empty_week_is_skipped():
 
 def test_the_first_week_starts_at_the_cut_over():
     source, dest = sides([source_entry(1, "2026-11-01")])
-    result = submit(source, dest, week=(date(2026, 10, 26), date(2026, 11, 1)))
+    result = submit(source, dest, period=(date(2026, 10, 26), date(2026, 11, 1)))
     assert (result.period_start, result.status) == (date(2026, 11, 1), "submitted")
     assert submissions(dest) == [("submit", date(2026, 11, 1), date(2026, 11, 1))]
 
 
 def test_a_week_before_the_cut_over_has_nothing_to_submit():
-    result = submit(*sides(), week=(date(2026, 10, 19), date(2026, 10, 25)))
+    result = submit(*sides(), period=(date(2026, 10, 19), date(2026, 10, 25)))
     assert result.status == "nothing to submit"
 
 

@@ -1,6 +1,6 @@
 # harvest-sync
 
-One-way sync of time entries from your own Harvest account to a client's Harvest account. It's for anyone who keeps all their time in their own Harvest but has a client who wants it in theirs too. You enter time once, and harvest-sync copies that client's share across, using the Harvest login the client gave you. It can also submit your finished weeks for approval.
+One-way sync of time entries from your own Harvest account to a client's Harvest account. It's for anyone who keeps all their time in their own Harvest but has a client who wants it in theirs too. You enter time once, and harvest-sync copies that client's share across, using the Harvest login the client gave you. It can also submit each month's timesheet for approval.
 
 It uses only Harvest API v2, and it never changes anything in your own account.
 
@@ -128,7 +128,7 @@ Every command's output starts with `harvest-sync` and its version. `uv run harve
 | `check` | Checks the tokens, accounts, time-tracking mode, approval setting and mapping. Read-only. |
 | `list` | Lists the projects and tasks you can log time to on both sides. Read-only. |
 | `sync [--from DATE] [--to DATE] [--apply] [--email]` | Syncs the current month up to today. With only `--to`, it syncs that date's month up to it, so `--to 2026-11-30` is all of November. Never before `earliest_date`. |
-| `submit [--week-of DATE] [--apply] [--email]` | Syncs a finished week, then submits it for approval. Defaults to last week. |
+| `submit [--month-of DATE] [--week-of DATE] [--apply] [--email]` | Syncs the current month, then submits it for approval, once it's the month's last day. `--month-of` picks another month, and `--week-of` submits a single week instead. |
 | `test-email` | Sends a test email through Mailgun using the `[email]` settings. |
 
 `sync` ends with each day's hours on both sides, a subtotal for each week of the month, and a total for the whole period, which is handy to check against an invoice. Days with no hours on either side aren't listed. Week 1 is the week the 1st falls in, and weeks start on the day set in your own Harvest's settings (Monday if harvest-sync can't read it), so they match your Harvest's week view.
@@ -193,10 +193,11 @@ To schedule it on Windows instead of Docker, `deploy\register-windows-task.ps1` 
 
 `submit` previews by default. `submit --apply` refuses to run until you set `enabled = true` under `[submit]`. Before submitting, it:
 
-1. Picks the last finished week, using `week_starts_on`; set it to match their Harvest. The first week starts at `earliest_date`.
-2. Stops if that week is already submitted. It flags entries added after the submission rather than resubmitting.
-3. Syncs the week, and holds if anything needs attention, a timer is running, or the week has no time.
-4. Submits, then confirms that the week's entries show as submitted. If the answer is unclear it says so, and it never resubmits blindly.
+1. Picks the period: the current month, the month with the date given to `--month-of` in it, or the week with the date given to `--week-of` in it. Weeks start on `week_starts_on`; set it to match their Harvest. Nothing before `earliest_date` is included.
+2. Holds until the period's last day, so a month can be submitted on the day it ends.
+3. Stops if that period is already submitted. It flags entries added after the submission rather than resubmitting.
+4. Syncs the period, and holds if anything needs attention, a timer is running, or the period has no time.
+5. Submits, then confirms that the period's entries show as submitted. If the answer is unclear it says so, and it never resubmits blindly.
 
 Things to know about Harvest's submit endpoint:
 
@@ -206,7 +207,7 @@ Things to know about Harvest's submit endpoint:
 - **It includes expenses.** Any expenses you've entered in their Harvest for those days are submitted too.
 - **There's no undo through the API.** Changes after submitting go through their approver.
 
-To submit automatically in Docker, enable it in the config, uncomment the `submit` line in `deploy/crontab`, and run `docker compose up -d --build`. That line is set to Mondays at 07:15 Pacific; change it to suit.
+To submit automatically in Docker, enable it in the config, uncomment the `submit` line in `deploy/crontab`, and run `docker compose up -d --build`. That line runs at 23:45 Pacific on the last day of each month (the `L`), after that evening's sync; change it to suit. If that run is missed, submit the month by hand with `submit --month-of` and any date in it.
 
 ## Troubleshooting
 

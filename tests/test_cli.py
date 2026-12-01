@@ -145,6 +145,25 @@ def test_submit_preview(config_file, sides, capsys, monkeypatch):
     assert sides[1].writes == []
 
 
+def test_submit_defaults_to_this_month(config_file, sides, capsys, monkeypatch):
+    sides[0].entries = {1: source_entry(1, "2026-11-03"), 2: source_entry(2, "2026-11-30")}
+    monkeypatch.setattr(cli, "today", lambda cfg: date(2026, 11, 10))
+    assert run(config_file, "submit") == cli.EXIT_ATTENTION
+    assert "!! Not submitting 2026-11-01 to 2026-11-30." in capsys.readouterr().out
+    monkeypatch.setattr(cli, "today", lambda cfg: date(2026, 11, 30))
+    assert run(config_file, "submit") == cli.EXIT_OK
+    assert "Would submit 2.00 h for 2026-11-01 to 2026-11-30" in capsys.readouterr().out
+
+
+def test_submit_another_month(config_file, sides, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "today", lambda cfg: date(2026, 12, 2))
+    sides[0].entries = {1: source_entry(1, "2026-11-03")}
+    assert run(config_file, "submit", "--month-of", "2026-11-15") == cli.EXIT_OK
+    assert "Would submit 1.00 h for 2026-11-01 to 2026-11-30" in capsys.readouterr().out
+    with pytest.raises(SystemExit):  # a month or a week, not both
+        run(config_file, "submit", "--month-of", "2026-11-15", "--week-of", "2026-11-04")
+
+
 EMAIL = '\n[email]\nto = "me@example.com"\nfrom = "sync@mail.example.com"\nmailgun_domain = "mail.example.com"\n'
 WINDOW = ["--from", "2026-11-01", "--to", "2026-11-14"]
 
